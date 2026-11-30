@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+:root {
+  --color-militar: #3F4E3C;
+  --color-militar-dark: #2F3B2D;
+  --color-eletrico: #2563EB;
+  --color-eletrico-dark: #1D4ED8;
+}
+
+body {
+  background-color: #F8FAFC;
+  color: #0F172A;
+}
