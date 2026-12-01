@@ -14,14 +14,16 @@ interface PdfPageData {
   getTextContent: () => Promise<{ items: PdfTextItem[] }>;
 }
 
+const modelosBloqueados = new Set<string>();
 let modeloGroqCache: string | null = null;
 
-async function resolverModeloGroq(groqApiKey: string, ignorarCache = false): Promise<string> {
-  if (process.env.GROQ_MODEL?.trim()) {
-    return process.env.GROQ_MODEL.trim();
+async function resolverModeloGroq(groqApiKey: string): Promise<string> {
+  const modeloEnv = process.env.GROQ_MODEL?.trim();
+  if (modeloEnv && !modelosBloqueados.has(modeloEnv)) {
+    return modeloEnv;
   }
 
-  if (!ignorarCache && modeloGroqCache) {
+  if (modeloGroqCache && !modelosBloqueados.has(modeloGroqCache)) {
     return modeloGroqCache;
   }
 
@@ -38,7 +40,7 @@ async function resolverModeloGroq(groqApiKey: string, ignorarCache = false): Pro
       };
 
       const modelosDisponiveis = (payload.data || [])
-        .filter((m) => m.id && m.active !== false)
+        .filter((m) => m.id && m.active !== false && !modelosBloqueados.has(m.id))
         .map((m) => m.id as string)
         .filter(
           (id) =>
@@ -48,13 +50,12 @@ async function resolverModeloGroq(groqApiKey: string, ignorarCache = false): Pro
       const prioridades = [
         /llama-4.*maverick/i,
         /llama-4.*scout/i,
-        /llama-3\.3-70b/i,
         /gpt-oss-120b/i,
         /qwen.*32b/i,
+        /llama-3\.3-70b/i,
         /llama-3\.1-70b/i,
         /llama-3\.1-8b-instant/i,
         /gpt-oss-20b/i,
-        /gemma2-9b/i,
       ];
 
       for (const regex of prioridades) {
@@ -116,7 +117,6 @@ async function baixarBufferPdf(
 
   if (!possivelUrl) return null;
 
-  // 1. Links externos (Google Drive público ou link direto de PDF)
   if (possivelUrl.startsWith("http://") || possivelUrl.startsWith("https://")) {
     const urlParaBaixar = extrairUrlDownloadDireto(possivelUrl);
     const res = await fetch(urlParaBaixar, { redirect: "follow" });
@@ -131,7 +131,6 @@ async function baixarBufferPdf(
     return null;
   }
 
-  // 2. Arquivo armazenado no bucket "materials" do Supabase Storage
   const { data } = await supabase.storage.from("materials").download(possivelUrl);
   if (data) {
     return Buffer.from(await data.arrayBuffer());
@@ -168,7 +167,6 @@ function selecionarTrechoRelevante(paginas: string[], pergunta: string): string 
 
   const indicesPrioritarios = new Set<number>();
 
-  // Detecta pedidos por páginas específicas (ex.: "página 20", "pag 15", "páginas 10 a 12")
   const regexPaginas = /p[aá]g(?:ina)?s?\.?\s*(\d+)(?:\s*(?:a|até|-)\s*(\d+))?/gi;
   let match: RegExpExecArray | null;
 
@@ -181,7 +179,6 @@ function selecionarTrechoRelevante(paginas: string[], pergunta: string): string 
     }
   }
 
-  // Busca por palavras-chave da pergunta
   const palavrasChave = pergunta
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, "")
@@ -220,7 +217,6 @@ function selecionarTrechoRelevante(paginas: string[], pergunta: string): string 
       .forEach((item) => indicesPrioritarios.add(item.idx));
   }
 
-  // Garante as 3 primeiras páginas para visão geral
   for (let i = 0; i < Math.min(3, totalPaginas); i++) {
     indicesPrioritarios.add(i);
   }
@@ -257,9 +253,9 @@ async function chamarGroq(
   messages: ChatMessage[],
   jsonMode = false
 ): Promise<string> {
-  let modelo = await resolverModeloGroq(groqApiKey);
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const modelo = await resolverModeloGroq(groqApiKey);
 
-  for (let tentativa = 0; tentativa < 2; tentativa++) {
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -281,9 +277,12 @@ async function chamarGroq(
     }
 
     const detalhe = await response.text();
-    if (tentativa === 0 && detalhe.includes("model_not_found")) {
+    if (
+      tentativa < 2 &&
+      (detalhe.includes("model_not_found") || detalhe.includes("model_decommissioned"))
+    ) {
+      modelosBloqueados.add(modelo);
       modeloGroqCache = null;
-      modelo = await resolverModeloGroq(groqApiKey, true);
       continue;
     }
 
@@ -343,7 +342,7 @@ export async function POST(request: Request) {
         contextoPdf = selecionarTrechoRelevante(paginas, ultimaPergunta);
       }
     } catch {
-      // Se o link não for um PDF direto (ex.: YouTube), segue usando título e descrição
+      // Segue usando título e descrição se o link não for um PDF direto
     }
 
     const baseContexto = `Material: "${tituloMaterial}" (${totalPaginas > 0 ? `${totalPaginas} páginas` : "Link / Documento"}).
@@ -353,7 +352,6 @@ ${linkReferencia ? `Link de referência: ${linkReferencia}` : ""}
 CONTEÚDO EXTRAÍDO DO DOCUMENTO:
 ${contextoPdf || "[Material sem texto PDF direto (ex.: videoaula ou link externo). Baseie-se no título, descrição e conteúdo acadêmico da disciplina.]"}`;
 
-    // 1. MODO RESUMO / MAPA MENTAL
     if (mode === "resumo") {
       const promptResumo = `Você é um professor universitário. Gere um resumo didático em português do Brasil sobre o material abaixo.
 ${customPrompt ? `Instrução adicional do aluno: ${customPrompt}` : ""}
@@ -379,7 +377,6 @@ ${baseContexto}`;
       return NextResponse.json({ content: parsed });
     }
 
-    // 2. MODO FLASHCARDS
     if (mode === "flashcards") {
       const promptCards = `Crie 8 flashcards de estudo em português do Brasil baseados no material abaixo.
 ${customPrompt ? `Foco solicitado pelo aluno: ${customPrompt}` : ""}
@@ -402,7 +399,6 @@ ${baseContexto}`;
       return NextResponse.json({ content: parsed });
     }
 
-    // 3. MODO QUIZ
     if (mode === "quiz") {
       const promptQuiz = `Crie 5 questões de múltipla escolha de nível universitário em português do Brasil baseadas no material abaixo.
 ${customPrompt ? `Foco solicitado pelo aluno: ${customPrompt}` : ""}
@@ -427,7 +423,6 @@ ${baseContexto}`;
       return NextResponse.json({ content: parsed });
     }
 
-    // 4. MODO CHAT
     const systemChat = `Você é o Tutor Acadêmico Inteligente do AcervoPro.
 Responda em português do Brasil de forma didática usando o conteúdo extraído do material abaixo.
 Quando o aluno perguntar por uma página específica (ex.: "página 20"), cite e explique diretamente o trecho correspondente daquela página.
