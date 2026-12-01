@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-// Importa direto do núcleo para evitar erro de arquivo de teste no build do Next.js
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require("pdf-parse/lib/pdf-parse.js");
 
@@ -18,48 +17,54 @@ interface PdfPageData {
   getTextContent: () => Promise<{ items: PdfTextItem[] }>;
 }
 
+function extrairUrlDownloadDireto(urlBruta: string): string {
+  const url = urlBruta.trim();
+
+  const matchDrivePath = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (matchDrivePath) {
+    return `https://drive.google.com/uc?export=download&id=${matchDrivePath[1]}`;
+  }
+
+  const matchDriveQuery = url.match(/drive\.google\.com\/(?:open|uc)\?.*?id=([a-zA-Z0-9_-]+)/);
+  if (matchDriveQuery) {
+    return `https://drive.google.com/uc?export=download&id=${matchDriveQuery[1]}`;
+  }
+
+  return url;
+}
+
 async function baixarBufferPdf(
   supabase: Awaited<ReturnType<typeof createClient>>,
   material: Record<string, unknown>
 ): Promise<Buffer | null> {
   const possivelUrl =
+    (material.external_url as string) ||
     (material.file_url as string) ||
-    (material.pdf_url as string) ||
-    (material.url as string) ||
-    (material.storage_path as string) ||
     (material.file_path as string) ||
+    (material.file_name as string) ||
     "";
 
   if (!possivelUrl) return null;
 
-  // 1. Tenta baixar diretamente se for uma URL pública ou assinada
+  // 1. Links externos (Google Drive público, link direto de PDF)
   if (possivelUrl.startsWith("http://") || possivelUrl.startsWith("https://")) {
-    const res = await fetch(possivelUrl);
-    if (res.ok) {
-      const arrayBuffer = await res.arrayBuffer();
-      return Buffer.from(arrayBuffer);
-    }
+    const urlParaBaixar = extrairUrlDownloadDireto(possivelUrl);
+    const res = await fetch(urlParaBaixar, { redirect: "follow" });
 
-    // Se a URL do Supabase Storage for privada, extrai bucket e caminho dela
-    const matchStorage = possivelUrl.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+?)(?:\?|$)/);
-    if (matchStorage) {
-      const bucket = decodeURIComponent(matchStorage[1]);
-      const caminho = decodeURIComponent(matchStorage[2]);
-      const { data } = await supabase.storage.from(bucket).download(caminho);
-      if (data) {
-        return Buffer.from(await data.arrayBuffer());
+    if (res.ok) {
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("text/html")) {
+        const arrayBuffer = await res.arrayBuffer();
+        return Buffer.from(arrayBuffer);
       }
     }
+    return null;
   }
 
-  // 2. Se estiver salvo apenas como caminho relativo, tenta nos buckets comuns
-  const buckets = ["materials", "materiais", "pdfs", "acervo", "files"];
-  for (const bucket of buckets) {
-    const caminhoLimpo = possivelUrl.replace(new RegExp(`^${bucket}/`), "");
-    const { data } = await supabase.storage.from(bucket).download(caminhoLimpo);
-    if (data) {
-      return Buffer.from(await data.arrayBuffer());
-    }
+  // 2. Arquivo armazenado no bucket "materials" do Supabase Storage
+  const { data } = await supabase.storage.from("materials").download(possivelUrl);
+  if (data) {
+    return Buffer.from(await data.arrayBuffer());
   }
 
   return null;
@@ -91,7 +96,7 @@ function selecionarTrechoRelevante(paginas: string[], pergunta: string): string 
 
   const indicesPrioritarios = new Set<number>();
 
-  // 1. Detecta se o aluno pediu páginas específicas (ex.: "página 20", "pag 15", "páginas 10 a 12")
+  // Detecta pedidos por páginas específicas (ex.: "página 20", "pag 15", "páginas 10 a 12")
   const regexPaginas = /p[aá]g(?:ina)?s?\.?\s*(\d+)(?:\s*(?:a|até|-)\s*(\d+))?/gi;
   let match: RegExpExecArray | null;
 
@@ -104,12 +109,27 @@ function selecionarTrechoRelevante(paginas: string[], pergunta: string): string 
     }
   }
 
-  // 2. Busca por palavras-chave da pergunta nas demais páginas
+  // Busca por palavras-chave da pergunta
   const palavrasChave = pergunta
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, "")
     .split(/\s+/)
-    .filter((w) => w.length > 3 && !["pagina", "paginas", "sobre", "qual", "quais", "como", "para", "esse", "essa", "isso"].includes(w));
+    .filter(
+      (w) =>
+        w.length > 3 &&
+        ![
+          "pagina",
+          "paginas",
+          "sobre",
+          "qual",
+          "quais",
+          "como",
+          "para",
+          "esse",
+          "essa",
+          "isso",
+        ].includes(w)
+    );
 
   if (palavrasChave.length > 0) {
     const pontuacoes = paginas.map((texto, idx) => {
@@ -128,34 +148,65 @@ function selecionarTrechoRelevante(paginas: string[], pergunta: string): string 
       .forEach((item) => indicesPrioritarios.add(item.idx));
   }
 
-  // 3. Garante também as primeiras páginas para visão geral do documento
+  // Garante as 3 primeiras páginas para visão geral
   for (let i = 0; i < Math.min(3, totalPaginas); i++) {
     indicesPrioritarios.add(i);
   }
 
-  // 4. Monta o texto final respeitando o limite seguro de tokens (~22.000 caracteres)
   const indicesOrdenados = Array.from(indicesPrioritarios).sort((a, b) => a - b);
   const blocos: string[] = [];
   let tamanhoAtual = 0;
   const LIMITE_CARACTERES = 22000;
 
   for (const idx of indicesOrdenados) {
-    const bloco = `=== PÁGINA ${idx + 1} DE ${totalPaginas} ===\n${paginas[idx] || "[Página sem texto selecionável]"}`;
+    const bloco = `=== PÁGINA ${idx + 1} DE ${totalPaginas} ===\n${
+      paginas[idx] || "[Página sem texto selecionável]"
+    }`;
     if (tamanhoAtual + bloco.length > LIMITE_CARACTERES) break;
     blocos.push(bloco);
     tamanhoAtual += bloco.length;
   }
 
-  // Se ainda sobrou espaço, preenche sequencialmente com outras páginas
   for (let idx = 0; idx < totalPaginas; idx++) {
     if (indicesPrioritarios.has(idx)) continue;
-    const bloco = `=== PÁGINA ${idx + 1} DE ${totalPaginas} ===\n${paginas[idx] || "[Página sem texto selecionável]"}`;
+    const bloco = `=== PÁGINA ${idx + 1} DE ${totalPaginas} ===\n${
+      paginas[idx] || "[Página sem texto selecionável]"
+    }`;
     if (tamanhoAtual + bloco.length > LIMITE_CARACTERES) break;
     blocos.push(bloco);
     tamanhoAtual += bloco.length;
   }
 
   return blocos.join("\n\n");
+}
+
+async function chamarGroq(
+  groqApiKey: string,
+  messages: ChatMessage[],
+  jsonMode = false
+): Promise<string> {
+  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${groqApiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: "llama-3.3-70b-versatile",
+      messages,
+      temperature: 0.3,
+      max_tokens: 2500,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+    }),
+  });
+
+  if (!response.ok) {
+    const detalhe = await response.text();
+    throw new Error(`Erro na API da Groq: ${detalhe}`);
+  }
+
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content || "";
 }
 
 export async function POST(request: Request) {
@@ -169,28 +220,14 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const materialId = body.materialId || body.material_id || body.id;
-    const acao = (body.action || body.tipo || body.type || body.mode || "chat").toLowerCase();
-    const perguntaUsuario =
-      body.message ||
-      body.mensagem ||
-      body.prompt ||
-      body.question ||
-      body.pergunta ||
-      "";
-    const historico: ChatMessage[] = Array.isArray(body.messages || body.historico || body.history)
-      ? (body.messages || body.historico || body.history)
-      : [];
-
-    const ultimaMensagemHistorico =
-      historico.length > 0 ? historico[historico.length - 1]?.content || "" : "";
-    const consultaEfetiva = perguntaUsuario || ultimaMensagemHistorico;
+    const materialId = body.materialId;
+    const mode = (body.mode || "chat") as "resumo" | "flashcards" | "quiz" | "chat";
+    const customPrompt = String(body.customPrompt || "").trim();
+    const avoidItems: string[] = Array.isArray(body.avoidItems) ? body.avoidItems : [];
+    const historico: ChatMessage[] = Array.isArray(body.messages) ? body.messages : [];
 
     if (!materialId) {
-      return NextResponse.json(
-        { error: "ID do material não informado." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "ID do material não informado." }, { status: 400 });
     }
 
     const supabase = await createClient();
@@ -201,112 +238,127 @@ export async function POST(request: Request) {
       .single();
 
     if (materialError || !material) {
-      return NextResponse.json(
-        { error: "Material não encontrado no banco de dados." },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Material não encontrado." }, { status: 404 });
     }
 
-    const tituloMaterial = (material.title || material.name || "Material Acadêmico") as string;
-    const descricaoMaterial = (material.description || "") as string;
+    const tituloMaterial = String(material.title || "Material Acadêmico");
+    const descricaoMaterial = String(material.description || "");
+    const linkReferencia = String(material.external_url || "");
 
-    // Baixa e extrai o PDF página por página
+    const ultimaPergunta =
+      historico.length > 0 ? historico[historico.length - 1]?.content || "" : customPrompt;
+
     let contextoPdf = "";
     let totalPaginas = 0;
 
-    const buffer = await baixarBufferPdf(supabase, material);
-    if (buffer) {
-      const paginas = await extrairPaginasPdf(buffer);
-      totalPaginas = paginas.length;
-      contextoPdf = selecionarTrechoRelevante(paginas, consultaEfetiva);
+    try {
+      const buffer = await baixarBufferPdf(supabase, material);
+      if (buffer) {
+        const paginas = await extrairPaginasPdf(buffer);
+        totalPaginas = paginas.length;
+        contextoPdf = selecionarTrechoRelevante(paginas, ultimaPergunta);
+      }
+    } catch {
+      // Se o link não for um PDF direto (ex.: YouTube), segue usando título e descrição
     }
 
-    // Fallback caso o texto já estivesse salvo em coluna do banco
-    if (!contextoPdf) {
-      const textoBanco =
-        (material.extracted_text as string) ||
-        (material.content as string) ||
-        (material.texto_extraido as string) ||
-        "";
-      contextoPdf = textoBanco.slice(0, 22000);
-    }
-
-    let instrucaoTarefa = "";
-    if (acao.includes("resumo")) {
-      instrucaoTarefa =
-        "Crie um resumo estruturado, didático e completo deste material acadêmico em português do Brasil, usando tópicos e negrito nos conceitos principais.";
-    } else if (acao.includes("flashcard")) {
-      instrucaoTarefa =
-        "Gere 8 flashcards de estudo baseados exclusivamente no conteúdo deste material, com Pergunta (Frente) e Resposta objetiva (Verso).";
-    } else if (acao.includes("quiz") || acao.includes("simulado")) {
-      instrucaoTarefa =
-        "Crie um simulado com 5 questões de múltipla escolha (A, B, C, D) baseadas no conteúdo do material, incluindo o gabarito comentado ao final.";
-    } else {
-      instrucaoTarefa =
-        "Responda à dúvida do aluno usando diretamente o texto extraído das páginas do PDF abaixo. Quando o aluno perguntar sobre uma página específica, cite e explique o que está escrito nela.";
-    }
-
-    const systemPrompt = `Você é o Tutor Acadêmico Inteligente do AcervoPro.
-Material atual: "${tituloMaterial}" (${totalPaginas > 0 ? `${totalPaginas} páginas` : "PDF"}).
+    const baseContexto = `Material: "${tituloMaterial}" (${totalPaginas > 0 ? `${totalPaginas} páginas` : "Link / Documento"}).
 ${descricaoMaterial ? `Descrição: ${descricaoMaterial}` : ""}
+${linkReferencia ? `Link de referência: ${linkReferencia}` : ""}
 
-${instrucaoTarefa}
+CONTEÚDO EXTRAÍDO DO DOCUMENTO:
+${contextoPdf || "[Material sem texto PDF direto (ex.: videoaula ou link externo). Baseie-se no título, descrição e conteúdo acadêmico da disciplina.]"}`;
 
-CONTEÚDO EXTRAÍDO DO PDF:
-${contextoPdf || "[Não foi possível extrair texto deste arquivo PDF.]"}`;
+    // 1. MODO RESUMO (JSON estruturado para StudyWorkspace)
+    if (mode === "resumo") {
+      const promptResumo = `Você é um professor universitário. Gere um resumo didático em português do Brasil sobre o material abaixo.
+${customPrompt ? `Instrução adicional do aluno: ${customPrompt}` : ""}
 
-    const mensagensGroq: ChatMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...historico.slice(-6).map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
+Responda EXCLUSIVAMENTE em JSON válido com esta estrutura exata:
+{
+  "overview": "Visão geral clara de 1 parágrafo",
+  "fullText": ["Parágrafo corrido 1 explicando o tema", "Parágrafo corrido 2 aprofundando os conceitos", "Parágrafo corrido 3 com aplicações"],
+  "topics": [
+    {
+      "title": "Nome do Tópico",
+      "summary": "Explicação objetiva do tópico",
+      "keyPoints": ["Ponto-chave 1", "Ponto-chave 2"]
+    }
+  ],
+  "examTips": ["Dica de prova 1", "Dica de prova 2"]
+}
+
+${baseContexto}`;
+
+      const raw = await chamarGroq(groqApiKey, [{ role: "user", content: promptResumo }], true);
+      const parsed = JSON.parse(raw);
+      return NextResponse.json({ content: parsed });
+    }
+
+    // 2. MODO FLASHCARDS (JSON estruturado para StudyWorkspace)
+    if (mode === "flashcards") {
+      const promptCards = `Crie 8 flashcards de estudo em português do Brasil baseados no material abaixo.
+${customPrompt ? `Foco solicitado pelo aluno: ${customPrompt}` : ""}
+${avoidItems.length > 0 ? `NÃO repita estas perguntas já criadas: ${avoidItems.join(" | ")}` : ""}
+
+Responda EXCLUSIVAMENTE em JSON válido com esta estrutura exata:
+{
+  "cards": [
+    {
+      "front": "Pergunta ou conceito objetivo",
+      "back": "Resposta clara e direta"
+    }
+  ]
+}
+
+${baseContexto}`;
+
+      const raw = await chamarGroq(groqApiKey, [{ role: "user", content: promptCards }], true);
+      const parsed = JSON.parse(raw);
+      return NextResponse.json({ content: parsed });
+    }
+
+    // 3. MODO QUIZ (JSON estruturado para StudyWorkspace)
+    if (mode === "quiz") {
+      const promptQuiz = `Crie 5 questões de múltipla escolha de nível universitário em português do Brasil baseadas no material abaixo.
+${customPrompt ? `Foco solicitado pelo aluno: ${customPrompt}` : ""}
+${avoidItems.length > 0 ? `NÃO repita estas questões já criadas: ${avoidItems.join(" | ")}` : ""}
+
+Responda EXCLUSIVAMENTE em JSON válido com esta estrutura exata:
+{
+  "questions": [
+    {
+      "question": "Enunciado da questão",
+      "options": ["Alternativa A", "Alternativa B", "Alternativa C", "Alternativa D"],
+      "correctIndex": 0,
+      "explanation": "Explicação breve do porquê esta alternativa está correta"
+    }
+  ]
+}
+
+${baseContexto}`;
+
+      const raw = await chamarGroq(groqApiKey, [{ role: "user", content: promptQuiz }], true);
+      const parsed = JSON.parse(raw);
+      return NextResponse.json({ content: parsed });
+    }
+
+    // 4. MODO CHAT (Resposta em Markdown limpo para FormattedChatText)
+    const systemChat = `Você é o Tutor Acadêmico Inteligente do AcervoPro.
+Responda em português do Brasil de forma didática usando o conteúdo extraído do material abaixo.
+Quando o aluno perguntar por uma página específica (ex.: "página 20"), cite e explique diretamente o trecho correspondente daquela página.
+
+${baseContexto}`;
+
+    const mensagensChat: ChatMessage[] = [
+      { role: "system", content: systemChat },
+      ...historico.slice(-8).map((m) => ({ role: m.role, content: m.content })),
     ];
 
-    if (perguntaUsuario && ultimaMensagemHistorico !== perguntaUsuario) {
-      mensagensGroq.push({ role: "user", content: perguntaUsuario });
-    } else if (mensagensGroq.length === 1) {
-      mensagensGroq.push({
-        role: "user",
-        content: `Gere o conteúdo solicitado (${acao}) com base no material "${tituloMaterial}".`,
-      });
-    }
-
-    const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${groqApiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
-        messages: mensagensGroq,
-        temperature: 0.3,
-        max_tokens: 2048,
-      }),
-    });
-
-    if (!groqResponse.ok) {
-      const erroDetalhe = await groqResponse.text();
-      return NextResponse.json(
-        { error: `Erro na API da Groq: ${erroDetalhe}` },
-        { status: groqResponse.status }
-      );
-    }
-
-    const groqData = await groqResponse.json();
-    const respostaTexto =
-      groqData.choices?.[0]?.message?.content || "Não foi possível gerar uma resposta.";
-
-    return NextResponse.json({
-      reply: respostaTexto,
-      answer: respostaTexto,
-      response: respostaTexto,
-      content: respostaTexto,
-      result: respostaTexto,
-    });
+    const reply = await chamarGroq(groqApiKey, mensagensChat, false);
+    return NextResponse.json({ reply });
   } catch (error) {
-    const mensagemErro = error instanceof Error ? error.message : "Erro interno ao processar estudo.";
-    return NextResponse.json({ error: mensagemErro }, { status: 500 });
+    const msg = error instanceof Error ? error.message : "Erro ao processar solicitação da IA.";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

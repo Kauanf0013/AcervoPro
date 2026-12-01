@@ -25,8 +25,9 @@ interface Material {
   material_type: string
   year: number | null
   professor: string | null
-  file_name: string
-  file_path: string
+  file_name: string | null
+  file_path: string | null
+  external_url?: string | null
   subjects: { name: string } | null
 }
 
@@ -65,7 +66,8 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
   const [subjectDesc, setSubjectDesc] = useState('')
   const [savingSubject, setSavingSubject] = useState(false)
 
-  // Estados: Materiais (PDF)
+  // Estados: Materiais (PDF ou Link)
+  const [matSourceType, setMatSourceType] = useState<'pdf' | 'link'>('link')
   const [matSubjectId, setMatSubjectId] = useState('')
   const [matTitle, setMatTitle] = useState('')
   const [matType, setMatType] = useState('apostila')
@@ -73,6 +75,7 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
   const [matProfessor, setMatProfessor] = useState('')
   const [matDesc, setMatDesc] = useState('')
   const [matFile, setMatFile] = useState<File | null>(null)
+  const [matLink, setMatLink] = useState('')
   const [uploadingMat, setUploadingMat] = useState(false)
 
   async function handleCreateCourse(e: React.FormEvent) {
@@ -143,8 +146,18 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
 
   async function handleUploadMaterial(e: React.FormEvent) {
     e.preventDefault()
-    if (!matFile || !matSubjectId) {
-      setFeedback({ type: 'err', text: 'Selecione uma disciplina e um arquivo PDF.' })
+    if (!matSubjectId) {
+      setFeedback({ type: 'err', text: 'Selecione uma disciplina.' })
+      return
+    }
+
+    if (matSourceType === 'pdf' && !matFile) {
+      setFeedback({ type: 'err', text: 'Selecione um arquivo PDF.' })
+      return
+    }
+
+    if (matSourceType === 'link' && !matLink.trim()) {
+      setFeedback({ type: 'err', text: 'Cole o link do material.' })
       return
     }
 
@@ -152,7 +165,44 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
     setFeedback(null)
 
     const supabase = createClient()
-    const cleanFileName = matFile.name
+
+    if (matSourceType === 'link') {
+      const linkLimpo = matLink.trim()
+      const { error: dbError } = await supabase.from('materials').insert({
+        subject_id: matSubjectId,
+        uploaded_by: userId,
+        title: matTitle.trim(),
+        description: matDesc.trim() || null,
+        external_url: linkLimpo,
+        file_path: '',
+        file_name: linkLimpo,
+        file_size: 0,
+        mime_type: 'text/uri-list',
+        material_type: matType,
+        year: matYear ? Number(matYear) : null,
+        professor: matProfessor.trim() || null,
+        status: 'published',
+      })
+
+      setUploadingMat(false)
+
+      if (dbError) {
+        setFeedback({ type: 'err', text: `Erro ao salvar link: ${dbError.message}` })
+        return
+      }
+
+      setMatTitle('')
+      setMatProfessor('')
+      setMatDesc('')
+      setMatLink('')
+      setFeedback({ type: 'ok', text: 'Link de material publicado no acervo!' })
+      router.refresh()
+      return
+    }
+
+    // Fluxo de Upload de PDF
+    const file = matFile!
+    const cleanFileName = file.name
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zA-Z0-9._-]+/g, '_')
@@ -161,8 +211,8 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
 
     const { error: uploadError } = await supabase.storage
       .from('materials')
-      .upload(storagePath, matFile, {
-        contentType: matFile.type || 'application/pdf',
+      .upload(storagePath, file, {
+        contentType: file.type || 'application/pdf',
         upsert: false,
       })
 
@@ -177,10 +227,11 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
       uploaded_by: userId,
       title: matTitle.trim(),
       description: matDesc.trim() || null,
+      external_url: null,
       file_path: storagePath,
-      file_name: matFile.name,
-      file_size: matFile.size,
-      mime_type: matFile.type || 'application/pdf',
+      file_name: file.name,
+      file_size: file.size,
+      mime_type: file.type || 'application/pdf',
       material_type: matType,
       year: matYear ? Number(matYear) : null,
       professor: matProfessor.trim() || null,
@@ -210,7 +261,9 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
     if (!confirmed) return
 
     const supabase = createClient()
-    await supabase.storage.from('materials').remove([material.file_path])
+    if (material.file_path && !material.file_path.startsWith('http')) {
+      await supabase.storage.from('materials').remove([material.file_path])
+    }
     await supabase.from('materials').delete().eq('id', material.id)
 
     setFeedback({ type: 'ok', text: 'Material removido.' })
@@ -263,7 +316,7 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
               : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
           }`}
         >
-          3. Enviar PDF ({materials.length})
+          3. Adicionar Material ({materials.length})
         </button>
       </div>
 
@@ -446,20 +499,46 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
         </div>
       )}
 
-      {/* ABA 3: UPLOAD DE PDF */}
+      {/* ABA 3: ADICIONAR MATERIAL (LINK EXTERNO OU UPLOAD DE PDF) */}
       {activeTab === 'materiais' && (
         <div className="grid gap-6 lg:grid-cols-2">
           <form
             onSubmit={handleUploadMaterial}
             className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
           >
-            <h2 className="text-lg font-bold text-slate-900">Enviar Novo Material (PDF)</h2>
+            <h2 className="text-lg font-bold text-slate-900">Novo Material de Estudo</h2>
 
             {subjects.length === 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-                Cadastre pelo menos uma disciplina na aba <strong>2. Disciplinas</strong> antes de enviar um PDF.
+                Cadastre pelo menos uma disciplina na aba <strong>2. Disciplinas</strong> antes de adicionar um material.
               </div>
             )}
+
+            {/* Seletor: Link Externo vs Upload de Arquivo */}
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setMatSourceType('link')}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  matSourceType === 'link'
+                    ? 'bg-white text-[#2563EB] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Colar Link (Drive, YouTube, PDF)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatSourceType('pdf')}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  matSourceType === 'pdf'
+                    ? 'bg-white text-[#2563EB] shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Enviar Arquivo PDF
+              </button>
+            </div>
 
             <div>
               <label className="block text-sm font-medium text-slate-700">Disciplina *</label>
@@ -487,7 +566,7 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
                 required
                 value={matTitle}
                 onChange={(e) => setMatTitle(e.target.value)}
-                placeholder="Ex.: Apostila Completa - Limites e Derivadas"
+                placeholder="Ex.: Apostila Completa - Anatomia Humana"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
               />
             </div>
@@ -505,6 +584,7 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
                   <option value="resumo">Resumo</option>
                   <option value="lista">Lista de Exercícios</option>
                   <option value="slides">Slides</option>
+                  <option value="video">Videoaula / Link</option>
                 </select>
               </div>
               <div>
@@ -528,17 +608,36 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
               </div>
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Arquivo PDF *</label>
-              <input
-                id="pdf-file-input"
-                type="file"
-                accept="application/pdf"
-                required
-                onChange={(e) => setMatFile(e.target.files?.[0] || null)}
-                className="mt-1 block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-[#3F4E3C] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-[#2F3B2D]"
-              />
-            </div>
+            {matSourceType === 'link' ? (
+              <div>
+                <label className="block text-sm font-medium text-slate-700">
+                  Link do Material (Google Drive, YouTube ou PDF direto) *
+                </label>
+                <input
+                  type="url"
+                  required
+                  value={matLink}
+                  onChange={(e) => setMatLink(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  Dica: No Google Drive, deixe o compartilhamento como &ldquo;Qualquer pessoa com o link&rdquo; para abrir na tela e a IA ler o PDF.
+                </p>
+              </div>
+            ) : (
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Arquivo PDF *</label>
+                <input
+                  id="pdf-file-input"
+                  type="file"
+                  accept="application/pdf"
+                  required
+                  onChange={(e) => setMatFile(e.target.files?.[0] || null)}
+                  className="mt-1 block w-full text-sm text-slate-600 file:mr-4 file:rounded-lg file:border-0 file:bg-[#3F4E3C] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-[#2F3B2D]"
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-medium text-slate-700">Observações</label>
@@ -546,7 +645,7 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
                 rows={2}
                 value={matDesc}
                 onChange={(e) => setMatDesc(e.target.value)}
-                placeholder="Detalhes sobre o conteúdo do PDF (opcional)"
+                placeholder="Detalhes sobre o conteúdo do material (opcional)"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
               />
             </div>
@@ -556,34 +655,50 @@ export function AdminPanel({ userId, courses, subjects, materials }: AdminPanelP
               disabled={uploadingMat || subjects.length === 0}
               className="w-full rounded-lg bg-[#2563EB] py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1D4ED8] disabled:opacity-50"
             >
-              {uploadingMat ? 'Enviando PDF...' : 'Publicar Material'}
+              {uploadingMat ? 'Publicando...' : 'Publicar Material'}
             </button>
           </form>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-bold text-slate-900">Materiais Publicados</h2>
             {materials.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-500">Nenhum PDF enviado ainda.</p>
+              <p className="mt-3 text-sm text-slate-500">Nenhum material cadastrado ainda.</p>
             ) : (
               <ul className="mt-4 divide-y divide-slate-100">
-                {materials.map((m) => (
-                  <li key={m.id} className="flex items-start justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-semibold text-slate-900">{m.title}</p>
-                      <p className="text-xs text-slate-500">
-                        {m.subjects?.name} • {m.material_type} {m.year ? `(${m.year})` : ''}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-400">{m.file_name}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteMaterial(m)}
-                      className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
-                    >
-                      Apagar
-                    </button>
-                  </li>
-                ))}
+                {materials.map((m) => {
+                  const linkExterno =
+                    m.external_url || (m.file_name?.startsWith('http') ? m.file_name : null)
+
+                  return (
+                    <li key={m.id} className="flex items-start justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900">{m.title}</p>
+                        <p className="text-xs text-slate-500">
+                          {m.subjects?.name} • {m.material_type} {m.year ? `(${m.year})` : ''}
+                        </p>
+                        {linkExterno ? (
+                          <a
+                            href={linkExterno}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-0.5 block truncate text-xs text-[#2563EB] hover:underline"
+                          >
+                            Link: {linkExterno}
+                          </a>
+                        ) : (
+                          <p className="mt-0.5 truncate text-xs text-slate-400">{m.file_name}</p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMaterial(m)}
+                        className="shrink-0 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                      >
+                        Apagar
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </div>
