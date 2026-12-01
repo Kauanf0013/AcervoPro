@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const pdfParse = require("pdf-parse/lib/pdf-parse.js");
-
 interface ChatMessage {
   role: "user" | "assistant" | "system";
   content: string;
@@ -46,7 +43,7 @@ async function baixarBufferPdf(
 
   if (!possivelUrl) return null;
 
-  // 1. Links externos (Google Drive público, link direto de PDF)
+  // 1. Links externos (Google Drive público ou link direto de PDF)
   if (possivelUrl.startsWith("http://") || possivelUrl.startsWith("https://")) {
     const urlParaBaixar = extrairUrlDownloadDireto(possivelUrl);
     const res = await fetch(urlParaBaixar, { redirect: "follow" });
@@ -71,6 +68,9 @@ async function baixarBufferPdf(
 }
 
 async function extrairPaginasPdf(buffer: Buffer): Promise<string[]> {
+  // Carrega diretamente o núcleo do pdf-parse em tempo de execução para evitar o erro no build
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const pdfParse = require("pdf-parse/lib/pdf-parse.js");
   const paginas: string[] = [];
 
   await pdfParse(buffer, {
@@ -269,7 +269,7 @@ ${linkReferencia ? `Link de referência: ${linkReferencia}` : ""}
 CONTEÚDO EXTRAÍDO DO DOCUMENTO:
 ${contextoPdf || "[Material sem texto PDF direto (ex.: videoaula ou link externo). Baseie-se no título, descrição e conteúdo acadêmico da disciplina.]"}`;
 
-    // 1. MODO RESUMO (JSON estruturado para StudyWorkspace)
+    // 1. MODO RESUMO
     if (mode === "resumo") {
       const promptResumo = `Você é um professor universitário. Gere um resumo didático em português do Brasil sobre o material abaixo.
 ${customPrompt ? `Instrução adicional do aluno: ${customPrompt}` : ""}
@@ -295,7 +295,7 @@ ${baseContexto}`;
       return NextResponse.json({ content: parsed });
     }
 
-    // 2. MODO FLASHCARDS (JSON estruturado para StudyWorkspace)
+    // 2. MODO FLASHCARDS
     if (mode === "flashcards") {
       const promptCards = `Crie 8 flashcards de estudo em português do Brasil baseados no material abaixo.
 ${customPrompt ? `Foco solicitado pelo aluno: ${customPrompt}` : ""}
@@ -318,7 +318,7 @@ ${baseContexto}`;
       return NextResponse.json({ content: parsed });
     }
 
-    // 3. MODO QUIZ (JSON estruturado para StudyWorkspace)
+    // 3. MODO QUIZ
     if (mode === "quiz") {
       const promptQuiz = `Crie 5 questões de múltipla escolha de nível universitário em português do Brasil baseadas no material abaixo.
 ${customPrompt ? `Foco solicitado pelo aluno: ${customPrompt}` : ""}
@@ -343,7 +343,7 @@ ${baseContexto}`;
       return NextResponse.json({ content: parsed });
     }
 
-    // 4. MODO CHAT (Resposta em Markdown limpo para FormattedChatText)
+    // 4. MODO CHAT
     const systemChat = `Você é o Tutor Acadêmico Inteligente do AcervoPro.
 Responda em português do Brasil de forma didática usando o conteúdo extraído do material abaixo.
 Quando o aluno perguntar por uma página específica (ex.: "página 20"), cite e explique diretamente o trecho correspondente daquela página.
