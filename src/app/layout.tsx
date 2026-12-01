@@ -1,21 +1,24 @@
-import type { Metadata } from 'next'
-import './globals.css'
+import type { Metadata } from "next";
+import { Inter } from "next/font/google";
+import "./globals.css";
+
+const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'AcervoPro — Plataforma de Estudos',
-  description: 'Acervo acadêmico organizado com resumos, flashcards e simulados gerados por IA.',
-}
+  title: "AcervoPro — Plataforma Acadêmica Inteligente",
+  description: "Acervo digital universitário com resumos, flashcards, simulados e tutor por IA.",
+};
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode
+  children: React.ReactNode;
 }>) {
   return (
     <html lang="pt-BR">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+      <body className={`${inter.className} min-h-screen bg-slate-50 text-slate-900 antialiased`}>
         {children}
       </body>
     </html>
-  )
+  );
 }
