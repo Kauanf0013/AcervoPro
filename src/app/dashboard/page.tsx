@@ -15,12 +15,11 @@ export default async function DashboardPage() {
     redirect("/");
   }
 
-  // Busca contadores rápidos para mostrar na apresentação
   const [{ count: totalCursos }, { count: totalDisciplinas }, { count: totalMateriais }] =
     await Promise.all([
-      supabase.from("cursos").select("*", { count: "exact", head: true }),
-      supabase.from("disciplinas").select("*", { count: "exact", head: true }),
-      supabase.from("materiais").select("*", { count: "exact", head: true }),
+      supabase.from("courses").select("*", { count: "exact", head: true }),
+      supabase.from("subjects").select("*", { count: "exact", head: true }),
+      supabase.from("materials").select("*", { count: "exact", head: true }),
     ]);
 
   // Verifica se o usuário é admin (caso exista tabela profiles)

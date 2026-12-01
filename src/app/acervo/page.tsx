@@ -23,18 +23,28 @@ export default async function AcervoPage({ searchParams }: AcervoPageProps) {
   const params = await searchParams;
   const buscaInicial = typeof params?.busca === "string" ? params.busca : "";
 
-  const [{ data: cursos }, { data: disciplinas }, { data: materiais }] = await Promise.all([
-    supabase.from("cursos").select("*"),
-    supabase.from("disciplinas").select("*"),
-    supabase.from("materiais").select("*"),
+  const [
+    { data: cursos },
+    { data: disciplinas },
+    { data: vinculos },
+    { data: materiais },
+  ] = await Promise.all([
+    supabase.from("courses").select("*"),
+    supabase.from("subjects").select("*"),
+    supabase.from("course_subjects").select("*"),
+    supabase.from("materials").select("*"),
   ]);
 
   const cursosOrdenados = (cursos || []).sort((a, b) =>
-    (a.nome || a.titulo || "").localeCompare(b.nome || b.titulo || "")
+    (a.name || a.title || a.nome || a.titulo || "").localeCompare(
+      b.name || b.title || b.nome || b.titulo || ""
+    )
   );
 
   const disciplinasOrdenadas = (disciplinas || []).sort((a, b) =>
-    (a.nome || a.titulo || "").localeCompare(b.nome || b.titulo || "")
+    (a.name || a.title || a.nome || a.titulo || "").localeCompare(
+      b.name || b.title || b.nome || b.titulo || ""
+    )
   );
 
   return (
@@ -61,6 +71,7 @@ export default async function AcervoPage({ searchParams }: AcervoPageProps) {
         <ExploradorAcervo
           cursos={cursosOrdenados}
           disciplinas={disciplinasOrdenadas}
+          vinculos={vinculos || []}
           materiais={materiais || []}
           buscaInicial={buscaInicial}
         />
