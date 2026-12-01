@@ -14,6 +14,79 @@ interface PdfPageData {
   getTextContent: () => Promise<{ items: PdfTextItem[] }>;
 }
 
+let modeloGroqCache: string | null = null;
+
+async function resolverModeloGroq(groqApiKey: string, ignorarCache = false): Promise<string> {
+  if (process.env.GROQ_MODEL?.trim()) {
+    return process.env.GROQ_MODEL.trim();
+  }
+
+  if (!ignorarCache && modeloGroqCache) {
+    return modeloGroqCache;
+  }
+
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: {
+        Authorization: `Bearer ${groqApiKey}`,
+      },
+    });
+
+    if (res.ok) {
+      const payload = (await res.json()) as {
+        data?: { id?: string; active?: boolean }[];
+      };
+
+      const modelosDisponiveis = (payload.data || [])
+        .filter((m) => m.id && m.active !== false)
+        .map((m) => m.id as string)
+        .filter(
+          (id) =>
+            !/(whisper|guard|tts|playai|distil-whisper|embedding|moderation)/i.test(id)
+        );
+
+      const prioridades = [
+        /llama-4.*maverick/i,
+        /llama-4.*scout/i,
+        /llama-3\.3-70b/i,
+        /gpt-oss-120b/i,
+        /qwen.*32b/i,
+        /llama-3\.1-70b/i,
+        /llama-3\.1-8b-instant/i,
+        /gpt-oss-20b/i,
+        /gemma2-9b/i,
+      ];
+
+      for (const regex of prioridades) {
+        const encontrado = modelosDisponiveis.find((id) => regex.test(id));
+        if (encontrado) {
+          modeloGroqCache = encontrado;
+          return encontrado;
+        }
+      }
+
+      if (modelosDisponiveis.length > 0) {
+        modeloGroqCache = modelosDisponiveis[0];
+        return modelosDisponiveis[0];
+      }
+    }
+  } catch {
+    // Segue para o fallback caso falhe a listagem
+  }
+
+  return "llama-3.1-8b-instant";
+}
+
+function extrairJsonSeguro(raw: string) {
+  const limpo = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  return JSON.parse(limpo);
+}
+
 function extrairUrlDownloadDireto(urlBruta: string): string {
   const url = urlBruta.trim();
 
@@ -68,7 +141,6 @@ async function baixarBufferPdf(
 }
 
 async function extrairPaginasPdf(buffer: Buffer): Promise<string[]> {
-  // Carrega diretamente o núcleo do pdf-parse em tempo de execução para evitar o erro no build
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const pdfParse = require("pdf-parse/lib/pdf-parse.js");
   const paginas: string[] = [];
@@ -185,28 +257,40 @@ async function chamarGroq(
   messages: ChatMessage[],
   jsonMode = false
 ): Promise<string> {
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${groqApiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      messages,
-      temperature: 0.3,
-      max_tokens: 2500,
-      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
+  let modelo = await resolverModeloGroq(groqApiKey);
 
-  if (!response.ok) {
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${groqApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: modelo,
+        messages,
+        temperature: 0.3,
+        max_tokens: 2500,
+        ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      }),
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      return data.choices?.[0]?.message?.content || "";
+    }
+
     const detalhe = await response.text();
-    throw new Error(`Erro na API da Groq: ${detalhe}`);
+    if (tentativa === 0 && detalhe.includes("model_not_found")) {
+      modeloGroqCache = null;
+      modelo = await resolverModeloGroq(groqApiKey, true);
+      continue;
+    }
+
+    throw new Error(`Erro na API da Groq (${modelo}): ${detalhe}`);
   }
 
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content || "";
+  throw new Error("Nenhum modelo ativo foi encontrado na sua conta da Groq.");
 }
 
 export async function POST(request: Request) {
@@ -269,7 +353,7 @@ ${linkReferencia ? `Link de referência: ${linkReferencia}` : ""}
 CONTEÚDO EXTRAÍDO DO DOCUMENTO:
 ${contextoPdf || "[Material sem texto PDF direto (ex.: videoaula ou link externo). Baseie-se no título, descrição e conteúdo acadêmico da disciplina.]"}`;
 
-    // 1. MODO RESUMO
+    // 1. MODO RESUMO / MAPA MENTAL
     if (mode === "resumo") {
       const promptResumo = `Você é um professor universitário. Gere um resumo didático em português do Brasil sobre o material abaixo.
 ${customPrompt ? `Instrução adicional do aluno: ${customPrompt}` : ""}
@@ -291,7 +375,7 @@ Responda EXCLUSIVAMENTE em JSON válido com esta estrutura exata:
 ${baseContexto}`;
 
       const raw = await chamarGroq(groqApiKey, [{ role: "user", content: promptResumo }], true);
-      const parsed = JSON.parse(raw);
+      const parsed = extrairJsonSeguro(raw);
       return NextResponse.json({ content: parsed });
     }
 
@@ -314,7 +398,7 @@ Responda EXCLUSIVAMENTE em JSON válido com esta estrutura exata:
 ${baseContexto}`;
 
       const raw = await chamarGroq(groqApiKey, [{ role: "user", content: promptCards }], true);
-      const parsed = JSON.parse(raw);
+      const parsed = extrairJsonSeguro(raw);
       return NextResponse.json({ content: parsed });
     }
 
@@ -339,7 +423,7 @@ Responda EXCLUSIVAMENTE em JSON válido com esta estrutura exata:
 ${baseContexto}`;
 
       const raw = await chamarGroq(groqApiKey, [{ role: "user", content: promptQuiz }], true);
-      const parsed = JSON.parse(raw);
+      const parsed = extrairJsonSeguro(raw);
       return NextResponse.json({ content: parsed });
     }
 
