@@ -54,6 +54,8 @@ interface ExploradorAcervoProps {
   vinculos: VinculoCursoDisciplina[];
   materiais: Material[];
   buscaInicial?: string;
+  cursoSalvoInicial?: string | null;
+  disciplinaSalvaInicial?: string | null;
 }
 
 function getNomeCurso(c: Curso) {
@@ -88,15 +90,41 @@ function getDescricaoMaterial(m: Material) {
   return m.description || m.descricao || null;
 }
 
+function filtrarDisciplinasPorCurso(
+  courseId: string,
+  disciplinas: Disciplina[],
+  vinculos: VinculoCursoDisciplina[]
+) {
+  const idsVinculados = new Set(
+    vinculos.filter((v) => v.course_id === courseId).map((v) => v.subject_id)
+  );
+
+  return disciplinas.filter(
+    (d) =>
+      idsVinculados.has(d.id) ||
+      d.course_id === courseId ||
+      d.curso_id === courseId
+  );
+}
+
 export default function ExploradorAcervo({
   cursos,
   disciplinas,
   vinculos,
   materiais,
   buscaInicial = "",
+  cursoSalvoInicial = null,
+  disciplinaSalvaInicial = null,
 }: ExploradorAcervoProps) {
-  const [cursoSelecionadoId, setCursoSelecionadoId] = useState<string | null>(null);
-  const [disciplinaSelecionadaId, setDisciplinaSelecionadaId] = useState<string | null>(null);
+  const [cursoSelecionadoId, setCursoSelecionadoId] = useState<string | null>(cursoSalvoInicial);
+  const [disciplinaSelecionadaId, setDisciplinaSelecionadaId] = useState<string | null>(
+    disciplinaSalvaInicial
+  );
+  const [cursoFavoritoId, setCursoFavoritoId] = useState<string | null>(cursoSalvoInicial);
+  const [disciplinaFavoritaId, setDisciplinaFavoritaId] = useState<string | null>(
+    disciplinaSalvaInicial
+  );
+  const [salvandoFavorito, setSalvandoFavorito] = useState(false);
   const [busca, setBusca] = useState(buscaInicial);
 
   const cursoAtual = useMemo(
@@ -108,20 +136,6 @@ export default function ExploradorAcervo({
     () => disciplinas.find((d) => d.id === disciplinaSelecionadaId) || null,
     [disciplinas, disciplinaSelecionadaId]
   );
-
-  // Retorna todas as disciplinas vinculadas a um curso específico
-  function obterDisciplinasPorCurso(courseId: string) {
-    const idsVinculados = new Set(
-      vinculos.filter((v) => v.course_id === courseId).map((v) => v.subject_id)
-    );
-
-    return disciplinas.filter(
-      (d) =>
-        idsVinculados.has(d.id) ||
-        d.course_id === courseId ||
-        d.curso_id === courseId
-    );
-  }
 
   const cursosFiltrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
@@ -136,7 +150,7 @@ export default function ExploradorAcervo({
   const disciplinasDoCurso = useMemo(() => {
     if (!cursoSelecionadoId) return [];
     const termo = busca.trim().toLowerCase();
-    const lista = obterDisciplinasPorCurso(cursoSelecionadoId);
+    const lista = filtrarDisciplinasPorCurso(cursoSelecionadoId, disciplinas, vinculos);
 
     if (!termo) return lista;
     return lista.filter(
@@ -156,6 +170,24 @@ export default function ExploradorAcervo({
         (!termo || getTituloMaterial(m).toLowerCase().includes(termo))
     );
   }, [materiais, disciplinaSelecionadaId, busca]);
+
+  async function alternarFavorito(novoCursoId: string | null, novaDisciplinaId: string | null) {
+    setSalvandoFavorito(true);
+    const res = await fetch("/api/preferencias", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        saved_course_id: novoCursoId,
+        saved_subject_id: novaDisciplinaId,
+      }),
+    });
+
+    setSalvandoFavorito(false);
+    if (res.ok) {
+      setCursoFavoritoId(novoCursoId);
+      setDisciplinaFavoritaId(novaDisciplinaId);
+    }
+  }
 
   function selecionarCurso(id: string) {
     setCursoSelecionadoId(id);
@@ -179,50 +211,74 @@ export default function ExploradorAcervo({
     setBusca("");
   }
 
+  const disciplinaEstaSalva =
+    disciplinaAtual && disciplinaFavoritaId === disciplinaAtual.id;
+
   return (
     <div className="space-y-6">
-      {/* Navegação por Etapas (Breadcrumb) */}
-      <nav className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm">
-        <button
-          type="button"
-          onClick={voltarParaCursos}
-          className={`transition ${
-            !cursoAtual
-              ? "font-bold text-indigo-600"
-              : "font-medium text-slate-600 hover:text-indigo-600"
-          }`}
-        >
-          1. Cursos
-        </button>
+      <nav className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={voltarParaCursos}
+            className={`transition ${
+              !cursoAtual
+                ? "font-bold text-indigo-600"
+                : "font-medium text-slate-600 hover:text-indigo-600"
+            }`}
+          >
+            1. Cursos
+          </button>
 
-        {cursoAtual && (
-          <>
-            <span className="text-slate-400">/</span>
-            <button
-              type="button"
-              onClick={voltarParaDisciplinas}
-              className={`transition ${
-                !disciplinaAtual
-                  ? "font-bold text-indigo-600"
-                  : "font-medium text-slate-600 hover:text-indigo-600"
-              }`}
-            >
-              2. Grade de {getNomeCurso(cursoAtual)}
-            </button>
-          </>
-        )}
+          {cursoAtual && (
+            <>
+              <span className="text-slate-400">/</span>
+              <button
+                type="button"
+                onClick={voltarParaDisciplinas}
+                className={`transition ${
+                  !disciplinaAtual
+                    ? "font-bold text-indigo-600"
+                    : "font-medium text-slate-600 hover:text-indigo-600"
+                }`}
+              >
+                2. Grade de {getNomeCurso(cursoAtual)}
+              </button>
+            </>
+          )}
 
-        {disciplinaAtual && (
-          <>
-            <span className="text-slate-400">/</span>
-            <span className="font-bold text-indigo-600">
-              3. Acervo: {getNomeDisciplina(disciplinaAtual)}
-            </span>
-          </>
+          {disciplinaAtual && (
+            <>
+              <span className="text-slate-400">/</span>
+              <span className="font-bold text-indigo-600">
+                3. Acervo: {getNomeDisciplina(disciplinaAtual)}
+              </span>
+            </>
+          )}
+        </div>
+
+        {cursoAtual && disciplinaAtual && (
+          <button
+            type="button"
+            disabled={salvandoFavorito}
+            onClick={() =>
+              disciplinaEstaSalva
+                ? alternarFavorito(null, null)
+                : alternarFavorito(cursoAtual.id, disciplinaAtual.id)
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              disciplinaEstaSalva
+                ? "border border-amber-300 bg-amber-100 text-amber-800"
+                : "bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+            }`}
+          >
+            {disciplinaEstaSalva
+              ? "★ Disciplina salva (Clique para desafixar)"
+              : "☆ Salvar disciplina para abrir direto"}
+          </button>
         )}
       </nav>
 
-      {/* Cabeçalho da Etapa + Campo de Filtro */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
@@ -266,26 +322,21 @@ export default function ExploradorAcervo({
         </div>
       </div>
 
-      {/* ETAPA 1: CURSOS */}
       {!cursoAtual && (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {cursosFiltrados.length === 0 ? (
             <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
               <p className="text-slate-600">Nenhum curso encontrado com esse filtro.</p>
-              {busca && (
-                <button
-                  type="button"
-                  onClick={() => setBusca("")}
-                  className="mt-3 text-sm font-semibold text-indigo-600 hover:underline"
-                >
-                  Mostrar todos os cursos
-                </button>
-              )}
             </div>
           ) : (
             cursosFiltrados.map((curso) => {
-              const qtdDisciplinas = obterDisciplinasPorCurso(curso.id).length;
+              const qtdDisciplinas = filtrarDisciplinasPorCurso(
+                curso.id,
+                disciplinas,
+                vinculos
+              ).length;
               const descricao = getDescricaoCurso(curso);
+              const ehCursoSalvo = cursoFavoritoId === curso.id;
 
               return (
                 <button
@@ -295,10 +346,17 @@ export default function ExploradorAcervo({
                   className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-400 hover:shadow-md"
                 >
                   <div>
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
-                        {getCodigoCurso(curso)}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+                          {getCodigoCurso(curso)}
+                        </span>
+                        {ehCursoSalvo && (
+                          <span className="inline-flex rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                            ★ Salvo
+                          </span>
+                        )}
+                      </div>
                       <span className="text-xs font-medium text-slate-500">
                         {qtdDisciplinas} {qtdDisciplinas === 1 ? "disciplina" : "disciplinas"}
                       </span>
@@ -321,7 +379,6 @@ export default function ExploradorAcervo({
         </div>
       )}
 
-      {/* ETAPA 2: GRADE DE DISCIPLINAS */}
       {cursoAtual && !disciplinaAtual && (
         <div className="space-y-4">
           <button
@@ -347,6 +404,7 @@ export default function ExploradorAcervo({
                 );
                 const periodo = vinculo?.semester || vinculo?.period;
                 const descricao = getDescricaoDisciplina(disc);
+                const ehDisciplinaSalva = disciplinaFavoritaId === disc.id;
 
                 return (
                   <button
@@ -357,13 +415,18 @@ export default function ExploradorAcervo({
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="inline-flex rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                             {getCodigoDisciplina(disc)}
                           </span>
                           {periodo && (
                             <span className="inline-flex rounded-lg bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
                               {periodo}º Período
+                            </span>
+                          )}
+                          {ehDisciplinaSalva && (
+                            <span className="inline-flex rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                              ★ Salva
                             </span>
                           )}
                         </div>
@@ -390,7 +453,6 @@ export default function ExploradorAcervo({
         </div>
       )}
 
-      {/* ETAPA 3: ACERVO DE MATERIAIS DA DISCIPLINA */}
       {cursoAtual && disciplinaAtual && (
         <div className="space-y-4">
           <button

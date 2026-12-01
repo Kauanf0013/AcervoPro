@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import ExploradorAcervo from "@/components/ExploradorAcervo";
 import { Logo } from "@/components/logo";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { LogoutButton } from "@/app/logout-button";
 
 interface AcervoPageProps {
@@ -50,12 +51,19 @@ export default async function AcervoPage({ searchParams }: AcervoPageProps) {
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <Link href="/dashboard">
             <Logo size="sm" />
           </Link>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <ThemeSwitcher />
+            <Link
+              href="/perfil"
+              className="text-sm font-medium text-slate-600 hover:text-indigo-600"
+            >
+              Perfil & Feedback
+            </Link>
             <Link
               href="/dashboard"
               className="text-sm font-medium text-slate-600 hover:text-indigo-600"
@@ -74,6 +82,8 @@ export default async function AcervoPage({ searchParams }: AcervoPageProps) {
           vinculos={vinculos || []}
           materiais={materiais || []}
           buscaInicial={buscaInicial}
+          cursoSalvoInicial={buscaInicial ? null : user.user_metadata?.saved_course_id || null}
+          disciplinaSalvaInicial={buscaInicial ? null : user.user_metadata?.saved_subject_id || null}
         />
       </main>
     </div>

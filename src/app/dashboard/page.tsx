@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/logo";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { LogoutButton } from "@/app/logout-button";
 
 export default async function DashboardPage() {
@@ -15,14 +16,27 @@ export default async function DashboardPage() {
     redirect("/");
   }
 
-  const [{ count: totalCursos }, { count: totalDisciplinas }, { count: totalMateriais }] =
-    await Promise.all([
-      supabase.from("courses").select("*", { count: "exact", head: true }),
-      supabase.from("subjects").select("*", { count: "exact", head: true }),
-      supabase.from("materials").select("*", { count: "exact", head: true }),
-    ]);
+  const savedCourseId = user.user_metadata?.saved_course_id || null;
+  const savedSubjectId = user.user_metadata?.saved_subject_id || null;
 
-  // Verifica se o usuário é admin (caso exista tabela profiles)
+  const [
+    { count: totalCursos },
+    { count: totalDisciplinas },
+    { count: totalMateriais },
+    { data: cursoSalvo },
+    { data: disciplinaSalva },
+  ] = await Promise.all([
+    supabase.from("courses").select("*", { count: "exact", head: true }),
+    supabase.from("subjects").select("*", { count: "exact", head: true }),
+    supabase.from("materials").select("*", { count: "exact", head: true }),
+    savedCourseId
+      ? supabase.from("courses").select("*").eq("id", savedCourseId).maybeSingle()
+      : Promise.resolve({ data: null }),
+    savedSubjectId
+      ? supabase.from("subjects").select("*").eq("id", savedSubjectId).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
   const { data: profile } = await supabase
     .from("profiles")
     .select("role")
@@ -31,16 +45,31 @@ export default async function DashboardPage() {
 
   const isAdmin = profile?.role === "admin" || user.user_metadata?.role === "admin";
   const nomeUsuario =
-    user.user_metadata?.nome || user.user_metadata?.full_name || user.email?.split("@")[0] || "Estudante";
+    user.user_metadata?.nome ||
+    user.user_metadata?.full_name ||
+    user.email?.split("@")[0] ||
+    "Estudante";
+
+  const nomeCursoSalvo = cursoSalvo?.name || cursoSalvo?.title || cursoSalvo?.nome || null;
+  const nomeDisciplinaSalva =
+    disciplinaSalva?.name || disciplinaSalva?.title || disciplinaSalva?.nome || null;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-indigo-50/40">
-      {/* Cabeçalho Superior */}
       <header className="border-b border-slate-200/80 bg-white/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <Logo size="sm" />
 
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <ThemeSwitcher />
+
+            <Link
+              href="/perfil"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-indigo-300 hover:text-indigo-600 sm:text-sm"
+            >
+              Meu Perfil & Feedback
+            </Link>
+
             {isAdmin && (
               <Link
                 href="/admin"
@@ -49,14 +78,33 @@ export default async function DashboardPage() {
                 Painel Admin
               </Link>
             )}
+
             <LogoutButton />
           </div>
         </div>
       </header>
 
-      {/* Conteúdo Principal */}
       <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
-        {/* Cartão de Boas-vindas e Apresentação */}
+        {(nomeCursoSalvo || nomeDisciplinaSalva) && (
+          <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-indigo-200 bg-indigo-50/80 p-5 sm:flex-row sm:items-center">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+                Sua seleção salva
+              </span>
+              <p className="mt-1 text-base font-bold text-slate-900">
+                {nomeDisciplinaSalva ? `${nomeDisciplinaSalva} ` : ""}
+                {nomeCursoSalvo ? `(${nomeCursoSalvo})` : ""}
+              </p>
+            </div>
+            <Link
+              href="/acervo"
+              className="inline-flex shrink-0 items-center justify-center rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700"
+            >
+              Continuar estudando →
+            </Link>
+          </div>
+        )}
+
         <section className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xl shadow-slate-200/40 sm:p-10">
           <div className="flex flex-col items-start justify-between gap-6 border-b border-slate-100 pb-8 md:flex-row md:items-center">
             <div className="space-y-4">
@@ -70,7 +118,6 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          {/* Barra Funcional de Procurar Cursos + Botão Seguir */}
           <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
             <form action="/acervo" method="GET" className="flex gap-2 lg:col-span-7">
               <input
@@ -98,7 +145,6 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          {/* Resumo Numérico do Acervo */}
           <div className="mt-8 grid grid-cols-3 gap-3 rounded-2xl bg-slate-50 p-4 text-center sm:gap-6">
             <div>
               <p className="text-2xl font-extrabold text-indigo-600">{totalCursos ?? 0}</p>
@@ -115,7 +161,6 @@ export default async function DashboardPage() {
           </div>
         </section>
 
-        {/* Como Funciona (3 Etapas Visuais) */}
         <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 text-sm font-bold text-indigo-700">
@@ -133,7 +178,7 @@ export default async function DashboardPage() {
             </span>
             <h2 className="mt-3 text-base font-bold text-slate-900">Grade de Disciplinas</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Visualize todas as matérias daquele curso e selecione a disciplina desejada.
+              Visualize todas as matérias daquele curso e salve sua disciplina favorita.
             </p>
           </div>
 

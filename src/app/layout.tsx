@@ -1,22 +1,35 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import type { ReactNode } from "react";
 import "./globals.css";
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "AcervoPro — Plataforma Acadêmica Inteligente",
-  description: "Acervo digital universitário com resumos, flashcards, simulados e tutor por IA.",
+  description:
+    "Apostilas universitárias organizadas por curso e disciplina com Inteligência Artificial.",
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: ReactNode;
 }>) {
   return (
-    <html lang="pt-BR">
-      <body className={`${inter.className} min-h-screen bg-slate-50 text-slate-900 antialiased`}>
+    <html lang="pt-BR" suppressHydrationWarning>
+      <body className="antialiased">
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function() {
+                try {
+                  var t = localStorage.getItem('acervopro-theme');
+                  if (t === 'sepia' || t === 'dark' || t === 'light') {
+                    document.documentElement.setAttribute('data-theme', t);
+                  }
+                } catch (e) {}
+              })();
+            `,
+          }}
+        />
         {children}
       </body>
     </html>

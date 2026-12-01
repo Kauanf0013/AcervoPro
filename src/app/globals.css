@@ -1,13 +1,99 @@
 @import "tailwindcss";
 
-@layer base {
-  html {
-    scroll-behavior: smooth;
-  }
+/* Transição suave ao trocar de cor */
+body,
+header,
+main,
+section,
+div,
+nav,
+input,
+textarea,
+select,
+button {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.15s ease;
+}
 
-  body {
-    background-color: #f8fafc;
-    color: #0f172a;
-    min-height: 100vh;
-  }
+/* =========================================================
+   MODO LUZ AMARELA / CONFORTO OCULAR (Sépia suave)
+   ========================================================= */
+[data-theme="sepia"] body,
+[data-theme="sepia"] .bg-slate-50,
+[data-theme="sepia"] .from-slate-50 {
+  background-color: #f5ebd6 !important;
+  background-image: none !important;
+  color: #3b2f1e !important;
+}
+
+[data-theme="sepia"] .bg-white,
+[data-theme="sepia"] .bg-white\/80 {
+  background-color: #fbf5e6 !important;
+}
+
+[data-theme="sepia"] .bg-slate-100 {
+  background-color: #ede0c4 !important;
+}
+
+[data-theme="sepia"] .border-slate-200,
+[data-theme="sepia"] .border-slate-200\/80,
+[data-theme="sepia"] .border-slate-200\/90,
+[data-theme="sepia"] .border-slate-300,
+[data-theme="sepia"] .border-slate-100 {
+  border-color: #dfd0b2 !important;
+}
+
+[data-theme="sepia"] .text-slate-900,
+[data-theme="sepia"] .text-slate-800 {
+  color: #2c2214 !important;
+}
+
+[data-theme="sepia"] .text-slate-700,
+[data-theme="sepia"] .text-slate-600 {
+  color: #574630 !important;
+}
+
+[data-theme="sepia"] .text-slate-500 {
+  color: #786348 !important;
+}
+
+/* =========================================================
+   MODO NOTURNO / PRETO (Escuro para estudo à noite)
+   ========================================================= */
+[data-theme="dark"] body,
+[data-theme="dark"] .bg-slate-50,
+[data-theme="dark"] .from-slate-50 {
+  background-color: #09090b !important;
+  background-image: none !important;
+  color: #f4f4f5 !important;
+}
+
+[data-theme="dark"] .bg-white,
+[data-theme="dark"] .bg-white\/80 {
+  background-color: #141417 !important;
+}
+
+[data-theme="dark"] .bg-slate-100 {
+  background-color: #1f1f24 !important;
+}
+
+[data-theme="dark"] .border-slate-200,
+[data-theme="dark"] .border-slate-200\/80,
+[data-theme="dark"] .border-slate-200\/90,
+[data-theme="dark"] .border-slate-300,
+[data-theme="dark"] .border-slate-100 {
+  border-color: #27272d !important;
+}
+
+[data-theme="dark"] .text-slate-900,
+[data-theme="dark"] .text-slate-800 {
+  color: #f4f4f5 !important;
+}
+
+[data-theme="dark"] .text-slate-700,
+[data-theme="dark"] .text-slate-600 {
+  color: #a1a1aa !important;
+}
+
+[data-theme="dark"] .text-slate-500 {
+  color: #71717a !important;
 }
