@@ -1,105 +1,154 @@
-import Link from 'next/link'
-import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
-import { Logo } from '@/components/logo'
-import { LogoutButton } from '@/components/logout-button'
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { Logo } from "@/components/logo";
+import { LogoutButton } from "@/app/logout-button";
 
 export default async function DashboardPage() {
-  const supabase = await createClient()
+  const supabase = await createClient();
+
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect('/login')
+    redirect("/");
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('full_name, role')
-    .eq('id', user.id)
-    .single()
-
-  const isAdmin = profile?.role === 'admin'
-
-  const [{ count: coursesCount }, { count: subjectsCount }, { count: materialsCount }] =
+  // Busca contadores rápidos para mostrar na apresentação
+  const [{ count: totalCursos }, { count: totalDisciplinas }, { count: totalMateriais }] =
     await Promise.all([
-      supabase.from('courses').select('*', { count: 'exact', head: true }),
-      supabase.from('subjects').select('*', { count: 'exact', head: true }),
-      supabase.from('materials').select('*', { count: 'exact', head: true }),
-    ])
+      supabase.from("cursos").select("*", { count: "exact", head: true }),
+      supabase.from("disciplinas").select("*", { count: "exact", head: true }),
+      supabase.from("materiais").select("*", { count: "exact", head: true }),
+    ]);
+
+  // Verifica se o usuário é admin (caso exista tabela profiles)
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const isAdmin = profile?.role === "admin" || user.user_metadata?.role === "admin";
+  const nomeUsuario =
+    user.user_metadata?.nome || user.user_metadata?.full_name || user.email?.split("@")[0] || "Estudante";
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="bg-[#3F4E3C] text-white shadow-sm">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Logo href="/dashboard" light />
-          <div className="flex items-center gap-3">
-            <Link
-              href="/acervo"
-              className="rounded-lg bg-white/15 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-white/25 transition-colors"
-            >
-              Acervo
-            </Link>
+    <div className="min-h-screen bg-gradient-to-b from-slate-50 via-white to-indigo-50/40">
+      {/* Cabeçalho Superior */}
+      <header className="border-b border-slate-200/80 bg-white/80 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+          <Logo size="sm" />
+
+          <div className="flex items-center gap-3 sm:gap-4">
             {isAdmin && (
               <Link
                 href="/admin"
-                className="rounded-lg bg-white/15 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-white/25 transition-colors"
+                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 sm:text-sm"
               >
                 Painel Admin
               </Link>
             )}
-            <span className="rounded-full bg-[#2563EB] px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white">
-              {isAdmin ? 'Admin' : 'Aluno'}
-            </span>
             <LogoutButton />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-10 space-y-6">
-        <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:flex-row sm:items-center">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Olá, {profile?.full_name || user.email}!
-            </h1>
+      {/* Conteúdo Principal */}
+      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+        {/* Cartão de Boas-vindas e Apresentação */}
+        <section className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xl shadow-slate-200/40 sm:p-10">
+          <div className="flex flex-col items-start justify-between gap-6 border-b border-slate-100 pb-8 md:flex-row md:items-center">
+            <div className="space-y-4">
+              <Logo size="lg" />
+              <p className="max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
+                Olá, <strong className="font-semibold text-slate-900">{nomeUsuario}</strong>! O{" "}
+                <strong className="font-semibold text-indigo-600">AcervoPro</strong> reúne apostilas
+                universitárias organizadas por curso e disciplina, combinadas com Inteligência
+                Artificial para gerar resumos, flashcards, simulados e tirar suas dúvidas em segundos.
+              </p>
+            </div>
+          </div>
+
+          {/* Barra Funcional de Procurar Cursos + Botão Seguir */}
+          <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
+            <form action="/acervo" method="GET" className="flex gap-2 lg:col-span-7">
+              <input
+                type="text"
+                name="busca"
+                placeholder="Procurar curso (ex.: Medicina, Engenharia, Direito...)"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-200"
+              />
+              <button
+                type="submit"
+                className="shrink-0 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+              >
+                Procurar
+              </button>
+            </form>
+
+            <div className="lg:col-span-5 lg:flex lg:justify-end">
+              <Link
+                href="/acervo"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700 sm:text-base lg:w-auto"
+              >
+                Seguir para os Cursos
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* Resumo Numérico do Acervo */}
+          <div className="mt-8 grid grid-cols-3 gap-3 rounded-2xl bg-slate-50 p-4 text-center sm:gap-6">
+            <div>
+              <p className="text-2xl font-extrabold text-indigo-600">{totalCursos ?? 0}</p>
+              <p className="text-xs font-medium text-slate-600 sm:text-sm">Cursos disponíveis</p>
+            </div>
+            <div className="border-x border-slate-200">
+              <p className="text-2xl font-extrabold text-indigo-600">{totalDisciplinas ?? 0}</p>
+              <p className="text-xs font-medium text-slate-600 sm:text-sm">Disciplinas na grade</p>
+            </div>
+            <div>
+              <p className="text-2xl font-extrabold text-indigo-600">{totalMateriais ?? 0}</p>
+              <p className="text-xs font-medium text-slate-600 sm:text-sm">Materiais em PDF</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Como Funciona (3 Etapas Visuais) */}
+        <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-100 text-sm font-bold text-indigo-700">
+              1
+            </span>
+            <h2 className="mt-3 text-base font-bold text-slate-900">Escolha o Curso</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Acesse os PDFs do seu curso e gere resumos, flashcards e simulados com IA.
+              Clique em <strong>Seguir</strong> ou pesquise o curso que você deseja estudar.
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href="/acervo"
-              className="inline-flex items-center justify-center rounded-lg bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#1D4ED8]"
-            >
-              Explorar Acervo →
-            </Link>
-            {isAdmin && (
-              <Link
-                href="/admin"
-                className="inline-flex items-center justify-center rounded-lg border border-[#3F4E3C] px-5 py-2.5 text-sm font-semibold text-[#3F4E3C] hover:bg-[#3F4E3C] hover:text-white transition-colors"
-              >
-                Painel Admin
-              </Link>
-            )}
-          </div>
-        </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm font-medium text-slate-500">Cursos disponíveis</p>
-            <p className="mt-2 text-3xl font-bold text-[#3F4E3C]">{coursesCount ?? 0}</p>
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-sm font-bold text-emerald-700">
+              2
+            </span>
+            <h2 className="mt-3 text-base font-bold text-slate-900">Grade de Disciplinas</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Visualize todas as matérias daquele curso e selecione a disciplina desejada.
+            </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm font-medium text-slate-500">Disciplinas</p>
-            <p className="mt-2 text-3xl font-bold text-[#3F4E3C]">{subjectsCount ?? 0}</p>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-sm font-bold text-violet-700">
+              3
+            </span>
+            <h2 className="mt-3 text-base font-bold text-slate-900">Acervo e Estudo com IA</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Acesse os PDFs da disciplina e estude com resumos, flashcards e simulados.
+            </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-sm font-medium text-slate-500">Materiais em PDF</p>
-            <p className="mt-2 text-3xl font-bold text-[#2563EB]">{materialsCount ?? 0}</p>
-          </div>
-        </div>
+        </section>
       </main>
     </div>
-  )
+  );
 }
