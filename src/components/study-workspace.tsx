@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { MindMapViewer } from '@/components/MindMapViewer'
 
 interface StudyWorkspaceProps {
   materialId: string
@@ -111,7 +112,7 @@ function FormattedChatText({ content }: { content: string }) {
 
 export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<'pdf' | 'resumo' | 'flashcards' | 'quiz' | 'chat'>('pdf')
-  const [summaryFormat, setSummaryFormat] = useState<'topicos' | 'texto'>('topicos')
+  const [summaryFormat, setSummaryFormat] = useState<'mapa' | 'topicos' | 'texto'>('mapa')
   const [loadingMode, setLoadingMode] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -134,6 +135,10 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
   const [chatInput, setChatInput] = useState('')
   const [sendingChat, setSendingChat] = useState(false)
 
+  const temaCentral = fileName.startsWith('http')
+    ? 'Mapa Mental do Material'
+    : fileName.replace(/\.pdf$/i, '')
+
   async function generateStudyTool(
     mode: 'resumo' | 'flashcards' | 'quiz',
     options?: {
@@ -141,6 +146,7 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
       customPrompt?: string
       appendCards?: boolean
       avoidPrevious?: boolean
+      preferredSummaryFormat?: 'mapa' | 'topicos' | 'texto'
     }
   ) {
     const {
@@ -148,9 +154,13 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
       customPrompt = '',
       appendCards = false,
       avoidPrevious = false,
+      preferredSummaryFormat,
     } = options || {}
 
     setActiveTab(mode)
+    if (mode === 'resumo' && preferredSummaryFormat) {
+      setSummaryFormat(preferredSummaryFormat)
+    }
     setErrorMsg(null)
 
     if (!forceRefresh && !customPrompt && !appendCards && !avoidPrevious) {
@@ -217,10 +227,10 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
     }
   }
 
-  function handleSummaryFormatChange(format: 'topicos' | 'texto') {
+  function handleSummaryFormatChange(format: 'mapa' | 'topicos' | 'texto') {
     setSummaryFormat(format)
     if (format === 'texto' && summary && (!summary.fullText || summary.fullText.length === 0)) {
-      generateStudyTool('resumo', { forceRefresh: true })
+      generateStudyTool('resumo', { forceRefresh: true, preferredSummaryFormat: 'texto' })
     }
   }
 
@@ -291,14 +301,26 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            Documento PDF
+            Documento / Material
           </button>
 
           <button
             type="button"
-            onClick={() => generateStudyTool('resumo')}
+            onClick={() => generateStudyTool('resumo', { preferredSummaryFormat: 'mapa' })}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
-              activeTab === 'resumo'
+              activeTab === 'resumo' && summaryFormat === 'mapa'
+                ? 'bg-indigo-600 text-white'
+                : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+            }`}
+          >
+            Mapa Mental IA
+          </button>
+
+          <button
+            type="button"
+            onClick={() => generateStudyTool('resumo', { preferredSummaryFormat: 'topicos' })}
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+              activeTab === 'resumo' && summaryFormat !== 'mapa'
                 ? 'bg-[#2563EB] text-white'
                 : 'bg-blue-50 text-[#2563EB] hover:bg-blue-100'
             }`}
@@ -327,22 +349,19 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
                 : 'bg-blue-50 text-[#2563EB] hover:bg-blue-100'
             }`}
           >
-            Simulado (Quiz) IA
+            Quiz / Simulado IA
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('chat')
-              setErrorMsg(null)
-            }}
+            onClick={() => setActiveTab('chat')}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
               activeTab === 'chat'
                 ? 'bg-[#3F4E3C] text-white'
-                : 'bg-emerald-50 text-[#3F4E3C] hover:bg-emerald-100'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            Perguntar à IA
+            Chat Tutor IA
           </button>
         </div>
 
@@ -350,90 +369,68 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
           <a
             href={pdfUrl}
             target="_blank"
-            rel="noopener noreferrer"
-            download={fileName}
-            className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            rel="noreferrer"
+            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
           >
-            Baixar PDF ↓
+            Abrir em nova aba ↗
           </a>
         )}
       </div>
 
       {errorMsg && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-700">
           {errorMsg}
         </div>
       )}
 
       {loadingMode && (
-        <div className="rounded-2xl border border-blue-200 bg-white p-12 text-center shadow-sm">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-[#2563EB] border-t-transparent" />
-          <p className="mt-4 text-base font-semibold text-slate-900">
-            A IA está lendo o PDF e preparando o conteúdo...
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Aguarde alguns segundos enquanto o material é processado.
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm">
+          <div className="h-9 w-9 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+          <p className="mt-4 text-sm font-semibold text-slate-800">
+            Analisando o material e montando seu estudo com Inteligência Artificial...
           </p>
         </div>
       )}
 
-      {/* ABA 1: VISUALIZADOR PDF */}
+      {/* ABA 1: VISUALIZADOR DO DOCUMENTO / LINK */}
       {!loadingMode && activeTab === 'pdf' && (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {pdfUrl ? (
             <iframe
               src={pdfUrl}
               title={fileName}
-              className="h-[75vh] w-full"
+              className="h-[78vh] w-full border-0"
+              allow="autoplay; encrypted-media"
+              allowFullScreen
             />
           ) : (
             <div className="p-10 text-center text-sm text-slate-500">
-              Não foi possível carregar a pré-visualização do PDF.
+              Visualização direta indisponível para este arquivo. Utilize as abas de Inteligência Artificial acima para estudar.
             </div>
           )}
         </div>
       )}
 
-      {/* ABA 2: RESUMO IA */}
+      {/* ABA 2: MAPA MENTAL E RESUMO IA */}
       {!loadingMode && activeTab === 'resumo' && summary && (
-        <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              generateStudyTool('resumo', {
-                forceRefresh: true,
-                customPrompt:
-                  summaryPrompt.trim() ||
-                  'Gere um resumo maior, mais completo e aprofundado com mais detalhes.',
-              })
-            }}
-            className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:flex-row"
-          >
-            <input
-              type="text"
-              value={summaryPrompt}
-              onChange={(e) => setSummaryPrompt(e.target.value)}
-              placeholder="Pedir ajuste no resumo (ex: Faça um resumo maior e mais detalhado...)"
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
-            >
-              {summaryPrompt.trim() ? 'Gerar com meu pedido' : 'Gerar Resumo Maior'}
-            </button>
-          </form>
-
+        <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-            <span className="rounded-full bg-[#3F4E3C]/10 px-3 py-1 text-xs font-semibold text-[#3F4E3C]">
-              Visão Geral
-            </span>
-
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => handleSummaryFormatChange('mapa')}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                  summaryFormat === 'mapa'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Mapa Mental
+              </button>
               <button
                 type="button"
                 onClick={() => handleSummaryFormatChange('topicos')}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
                   summaryFormat === 'topicos'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
@@ -444,325 +441,338 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
               <button
                 type="button"
                 onClick={() => handleSummaryFormatChange('texto')}
-                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
                   summaryFormat === 'texto'
-                    ? 'bg-white text-[#2563EB] shadow-sm'
+                    ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 Texto Corrido
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => generateStudyTool('resumo', { forceRefresh: true })}
+              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Regerar
+            </button>
           </div>
 
-          <p className="text-base leading-relaxed text-slate-700">
-            {summary.overview}
-          </p>
+          {/* Formato: MAPA MENTAL */}
+          {summaryFormat === 'mapa' && (
+            <MindMapViewer
+              centralTitle={temaCentral}
+              overview={summary.overview}
+              topics={summary.topics || []}
+            />
+          )}
 
-          {summaryFormat === 'topicos' ? (
-            <div className="space-y-4">
-              <h2 className="text-lg font-bold text-slate-900">Tópicos Principais</h2>
-              {summary.topics?.map((topic, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-5 space-y-2"
-                >
-                  <h3 className="text-base font-bold text-[#3F4E3C]">{topic.title}</h3>
-                  <p className="text-sm leading-relaxed text-slate-700">{topic.summary}</p>
-                  {topic.keyPoints?.length > 0 && (
-                    <ul className="mt-2 list-disc pl-5 space-y-1 text-xs text-slate-600">
-                      {topic.keyPoints.map((kp, kIdx) => (
-                        <li key={kIdx}>{kp}</li>
+          {/* Formato: TÓPICOS */}
+          {summaryFormat === 'topicos' && (
+            <div className="space-y-6">
+              <div className="rounded-xl bg-slate-50 p-4">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-indigo-600">
+                  Visão Geral
+                </h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-700">{summary.overview}</p>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                {(summary.topics || []).map((t, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+                  >
+                    <h4 className="font-bold text-slate-900">{t.title}</h4>
+                    <p className="mt-1 text-sm text-slate-600">{t.summary}</p>
+                    <ul className="mt-3 space-y-1.5">
+                      {(t.keyPoints || []).map((pt, i) => (
+                        <li key={i} className="flex items-start gap-2 text-xs text-slate-700">
+                          <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-600" />
+                          <span>{pt}</span>
+                        </li>
                       ))}
                     </ul>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-6">
-              <h2 className="text-lg font-bold text-slate-900">Resumo em Texto Corrido</h2>
-              <div className="space-y-4 text-base leading-relaxed text-slate-800">
-                {(summary.fullText || []).map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
+                  </div>
                 ))}
               </div>
             </div>
           )}
 
-          {summary.examTips?.length > 0 && (
-            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-5">
-              <h3 className="text-sm font-bold uppercase tracking-wide text-[#2563EB]">
-                Pontos de Atenção para Prova
-              </h3>
-              <ul className="mt-2 list-disc pl-5 space-y-1 text-sm text-slate-800">
-                {summary.examTips.map((tip, idx) => (
-                  <li key={idx}>{tip}</li>
+          {/* Formato: TEXTO CORRIDO */}
+          {summaryFormat === 'texto' && (
+            <div className="space-y-4 text-sm leading-relaxed text-slate-800">
+              <p className="font-medium text-slate-900">{summary.overview}</p>
+              {(summary.fullText || []).map((paragrafo, idx) => (
+                <p key={idx}>{paragrafo}</p>
+              ))}
+            </div>
+          )}
+
+          {/* Dicas de Prova */}
+          {summary.examTips && summary.examTips.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                Pontos importantes para prova
+              </h4>
+              <ul className="mt-2 space-y-1 text-xs text-amber-900">
+                {summary.examTips.map((tip, i) => (
+                  <li key={i}>• {tip}</li>
                 ))}
               </ul>
             </div>
           )}
+
+          {/* Pedir foco específico no mapa/resumo */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (summaryPrompt.trim()) {
+                generateStudyTool('resumo', { customPrompt: summaryPrompt })
+              }
+            }}
+            className="flex gap-2 border-t border-slate-100 pt-4"
+          >
+            <input
+              type="text"
+              value={summaryPrompt}
+              onChange={(e) => setSummaryPrompt(e.target.value)}
+              placeholder="Pedir mapa mental ou resumo focado em um capítulo/página específica..."
+              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Adaptar
+            </button>
+          </form>
         </div>
       )}
 
-      {/* ABA 3: FLASHCARDS IA */}
+      {/* ABA 3: FLASHCARDS */}
       {!loadingMode && activeTab === 'flashcards' && cards.length > 0 && (
-        <div className="mx-auto max-w-2xl space-y-4">
-          <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row">
-            <input
-              type="text"
-              value={flashcardsPrompt}
-              onChange={(e) => setFlashcardsPrompt(e.target.value)}
-              placeholder="Opcional: tema específico para os novos cartões..."
-              className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
-            />
+        <div className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>
+              Cartão {cardIndex + 1} de {cards.length}
+            </span>
             <button
               type="button"
               onClick={() =>
-                generateStudyTool('flashcards', {
-                  forceRefresh: true,
-                  customPrompt: flashcardsPrompt.trim(),
-                  appendCards: true,
-                  avoidPrevious: true,
-                })
+                generateStudyTool('flashcards', { appendCards: true, avoidPrevious: true })
               }
-              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
+              className="text-indigo-600 hover:underline"
             >
-              + Mais Flashcards
+              + Gerar mais cartões
             </button>
-          </div>
-
-          <div className="flex items-center justify-between text-sm text-slate-600">
-            <span>
-              Cartão <strong>{cardIndex + 1}</strong> de <strong>{cards.length}</strong>
-            </span>
-            <span>Clique no cartão para virar</span>
           </div>
 
           <button
             type="button"
-            onClick={() => setFlipped(!flipped)}
-            className={`flex min-h-[260px] w-full flex-col items-center justify-center rounded-2xl border p-8 text-center shadow-sm transition-all ${
-              flipped
-                ? 'border-[#3F4E3C] bg-[#3F4E3C] text-white'
-                : 'border-slate-200 bg-white text-slate-900 hover:border-[#2563EB]'
-            }`}
+            onClick={() => setFlipped((f) => !f)}
+            className="flex min-h-[220px] w-full flex-col items-center justify-center rounded-2xl border-2 border-indigo-200 bg-slate-50 p-8 text-center transition hover:border-indigo-400"
           >
-            <span
-              className={`mb-3 rounded-full px-3 py-0.5 text-xs font-semibold uppercase tracking-wide ${
-                flipped ? 'bg-white/20 text-white' : 'bg-blue-50 text-[#2563EB]'
-              }`}
-            >
-              {flipped ? 'Resposta' : 'Pergunta'}
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+              {flipped ? 'Resposta (Clique para voltar)' : 'Pergunta (Clique para virar)'}
             </span>
-            <p className="text-lg font-semibold leading-relaxed sm:text-xl">
-              {flipped ? cards[cardIndex].back : cards[cardIndex].front}
+            <p className="mt-4 text-lg font-bold text-slate-900">
+              {flipped ? cards[cardIndex]?.back : cards[cardIndex]?.front}
             </p>
           </button>
 
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between">
             <button
               type="button"
               disabled={cardIndex === 0}
               onClick={() => {
-                setCardIndex((prev) => prev - 1)
+                setCardIndex((i) => i - 1)
                 setFlipped(false)
               }}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40"
             >
               ← Anterior
             </button>
-
-            <button
-              type="button"
-              onClick={() => setFlipped(!flipped)}
-              className="rounded-lg bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-300"
-            >
-              Virar Cartão
-            </button>
-
             <button
               type="button"
               disabled={cardIndex === cards.length - 1}
               onClick={() => {
-                setCardIndex((prev) => prev + 1)
+                setCardIndex((i) => i + 1)
                 setFlipped(false)
               }}
-              className="rounded-lg bg-[#2563EB] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40"
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
             >
               Próximo →
             </button>
           </div>
-        </div>
-      )}
 
-      {/* ABA 4: QUIZ IA */}
-      {!loadingMode && activeTab === 'quiz' && questions.length > 0 && (
-        <div className="space-y-6">
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              generateStudyTool('quiz', {
-                forceRefresh: true,
-                customPrompt: quizPrompt.trim(),
-                avoidPrevious: true,
-              })
+              if (flashcardsPrompt.trim()) {
+                generateStudyTool('flashcards', { customPrompt: flashcardsPrompt })
+              }
             }}
-            className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row"
+            className="flex gap-2 border-t border-slate-100 pt-4"
+          >
+            <input
+              type="text"
+              value={flashcardsPrompt}
+              onChange={(e) => setFlashcardsPrompt(e.target.value)}
+              placeholder="Criar flashcards sobre um tema ou página..."
+              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-indigo-500"
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"
+            >
+              Gerar
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ABA 4: QUIZ / SIMULADO */}
+      {!loadingMode && activeTab === 'quiz' && questions.length > 0 && (
+        <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-lg font-bold text-slate-900">Simulado Rápido</h3>
+            <button
+              type="button"
+              onClick={() => generateStudyTool('quiz', { avoidPrevious: true })}
+              className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50"
+            >
+              Gerar novas questões
+            </button>
+          </div>
+
+          {submittedQuiz && (
+            <div className="rounded-xl bg-indigo-50 p-4 text-sm font-bold text-indigo-800">
+              Você acertou {score} de {questions.length} questões!
+            </div>
+          )}
+
+          <div className="space-y-6">
+            {questions.map((q, qIdx) => (
+              <div key={qIdx} className="space-y-2.5 border-b border-slate-100 pb-5">
+                <p className="font-bold text-slate-900">
+                  {qIdx + 1}. {q.question}
+                </p>
+                <div className="space-y-2">
+                  {q.options.map((opt, optIdx) => {
+                    const selected = answers[qIdx] === optIdx
+                    const isCorrect = q.correctIndex === optIdx
+                    let style = 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+
+                    if (submittedQuiz) {
+                      if (isCorrect) style = 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
+                      else if (selected) style = 'border-red-400 bg-red-50 text-red-800'
+                    } else if (selected) {
+                      style = 'border-indigo-500 bg-indigo-50 text-indigo-900 font-semibold'
+                    }
+
+                    return (
+                      <button
+                        key={optIdx}
+                        type="button"
+                        disabled={submittedQuiz}
+                        onClick={() => setAnswers((prev) => ({ ...prev, [qIdx]: optIdx }))}
+                        className={`w-full rounded-xl border px-4 py-2.5 text-left text-sm transition ${style}`}
+                      >
+                        {opt}
+                      </button>
+                    )
+                  })}
+                </div>
+                {submittedQuiz && (
+                  <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                    <strong>Comentário:</strong> {q.explanation}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {!submittedQuiz && (
+            <button
+              type="button"
+              onClick={() => setSubmittedQuiz(true)}
+              className="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
+            >
+              Corrigir Simulado
+            </button>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (quizPrompt.trim()) {
+                generateStudyTool('quiz', { customPrompt: quizPrompt })
+              }
+            }}
+            className="flex gap-2 border-t border-slate-100 pt-4"
           >
             <input
               type="text"
               value={quizPrompt}
               onChange={(e) => setQuizPrompt(e.target.value)}
-              placeholder="Opcional: ex. Gere questões mais difíceis ou foque em outro tópico..."
-              className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:border-[#2563EB] focus:outline-none"
+              placeholder="Pedir questões sobre um assunto ou página específica..."
+              className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm outline-none focus:border-indigo-500"
             />
             <button
               type="submit"
-              className="rounded-lg bg-[#3F4E3C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2F3B2D]"
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"
             >
-              Gerar Outras Perguntas
+              Criar
             </button>
           </form>
-
-          {submittedQuiz && (
-            <div className="rounded-2xl border border-[#3F4E3C] bg-[#3F4E3C] p-6 text-white shadow-sm">
-              <p className="text-sm uppercase tracking-wide text-white/80">Resultado do Simulado</p>
-              <p className="mt-1 text-3xl font-extrabold">
-                Você acertou {score} de {questions.length} questões!
-              </p>
-            </div>
-          )}
-
-          {questions.map((q, qIdx) => (
-            <div
-              key={qIdx}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-3"
-            >
-              <p className="text-base font-bold text-slate-900">
-                {qIdx + 1}. {q.question}
-              </p>
-
-              <div className="space-y-2">
-                {q.options.map((opt, oIdx) => {
-                  const isSelected = answers[qIdx] === oIdx
-                  const isCorrect = q.correctIndex === oIdx
-
-                  let style = 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                  if (submittedQuiz) {
-                    if (isCorrect) {
-                      style = 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
-                    } else if (isSelected && !isCorrect) {
-                      style = 'border-red-400 bg-red-50 text-red-900'
-                    }
-                  } else if (isSelected) {
-                    style = 'border-[#2563EB] bg-blue-50 text-[#2563EB] font-semibold'
-                  }
-
-                  return (
-                    <button
-                      key={oIdx}
-                      type="button"
-                      disabled={submittedQuiz}
-                      onClick={() => setAnswers((prev) => ({ ...prev, [qIdx]: oIdx }))}
-                      className={`w-full rounded-xl border p-3.5 text-left text-sm transition-colors ${style}`}
-                    >
-                      {opt}
-                    </button>
-                  )
-                })}
-              </div>
-
-              {submittedQuiz && (
-                <div className="rounded-lg bg-slate-100 p-3 text-xs text-slate-700">
-                  <strong>Explicação:</strong> {q.explanation}
-                </div>
-              )}
-            </div>
-          ))}
-
-          {!submittedQuiz ? (
-            <button
-              type="button"
-              disabled={Object.keys(answers).length < questions.length}
-              onClick={() => setSubmittedQuiz(true)}
-              className="w-full rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1D4ED8] disabled:opacity-50"
-            >
-              Corrigir Simulado
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setAnswers({})
-                setSubmittedQuiz(false)
-              }}
-              className="w-full rounded-xl border border-[#3F4E3C] py-3 text-sm font-semibold text-[#3F4E3C] hover:bg-[#3F4E3C] hover:text-white transition-colors"
-            >
-              Refazer Este Simulado
-            </button>
-          )}
         </div>
       )}
 
-      {/* ABA 5: CHAT DIRETO COM A IA */}
+      {/* ABA 5: CHAT COM O TUTOR IA */}
       {!loadingMode && activeTab === 'chat' && (
-        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 p-4 sm:px-6">
-            <h2 className="text-base font-bold text-slate-900">Tutor IA do Material</h2>
-            <p className="text-xs text-slate-500">
-              Tire dúvidas diretas sobre o PDF ou peça explicações extras, exemplos e exercícios.
-            </p>
-          </div>
-
-          <div className="min-h-[340px] max-h-[60vh] overflow-y-auto p-4 sm:p-6 space-y-4 bg-slate-50/50">
-            {chatMessages.length === 0 ? (
-              <div className="space-y-4 py-6 text-center">
-                <p className="text-sm font-medium text-slate-700">
-                  O que você gostaria de perguntar sobre este PDF?
-                </p>
-                <div className="mx-auto flex max-w-2xl flex-wrap justify-center gap-2">
-                  {quickChatSuggestions.map((suggestion, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => handleSendChat(suggestion)}
-                      className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB] transition-colors"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              chatMessages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                      msg.role === 'user'
-                        ? 'bg-[#2563EB] text-white whitespace-pre-wrap'
-                        : 'border border-slate-200 bg-white shadow-sm'
-                    }`}
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          {chatMessages.length === 0 && (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold text-slate-700">
+                Pergunte qualquer coisa sobre o material (inclusive páginas específicas, como &ldquo;o que diz na página 20?&rdquo;):
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {quickChatSuggestions.map((sug, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => handleSendChat(sug)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-left text-xs font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50"
                   >
-                    {msg.role === 'user' ? (
-                      msg.content
-                    ) : (
-                      <FormattedChatText content={msg.content} />
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
+                    {sug}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-            {sendingChat && (
-              <div className="flex justify-start">
-                <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs font-medium text-slate-500 shadow-sm">
-                  Analisando o PDF e escrevendo resposta...
+          <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
+            {chatMessages.map((msg, idx) => (
+              <div
+                key={idx}
+                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-3 ${
+                    msg.role === 'user'
+                      ? 'bg-[#2563EB] text-sm text-white'
+                      : 'border border-slate-200 bg-slate-50'
+                  }`}
+                >
+                  {msg.role === 'user' ? msg.content : <FormattedChatText content={msg.content} />}
                 </div>
               </div>
+            ))}
+            {sendingChat && (
+              <p className="text-xs font-medium text-slate-500">Consultando o material...</p>
             )}
           </div>
 
@@ -771,19 +781,18 @@ export function StudyWorkspace({ materialId, pdfUrl, fileName }: StudyWorkspaceP
               e.preventDefault()
               handleSendChat()
             }}
-            className="flex gap-2 border-t border-slate-200 bg-white p-3 sm:p-4 rounded-b-2xl"
+            className="flex gap-2 border-t border-slate-100 pt-4"
           >
             <input
               type="text"
               value={chatInput}
               onChange={(e) => setChatInput(e.target.value)}
-              disabled={sendingChat}
-              placeholder="Digite sua pergunta ou pedido sobre o material..."
-              className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm focus:border-[#2563EB] focus:outline-none disabled:opacity-50"
+              placeholder="Digite sua dúvida ou pergunte sobre uma página..."
+              className="flex-1 rounded-xl border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-indigo-500"
             />
             <button
               type="submit"
-              disabled={sendingChat || !chatInput.trim()}
+              disabled={sendingChat}
               className="rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
             >
               Enviar
